@@ -22,7 +22,14 @@ public class ConfigSyncService extends IntentService {
     @Override
     protected void onHandleIntent(Intent intent) {
         LogUtils.d(TAG, "scheduleExactAlarm");
-        ConfigSyncAlarmTrigger.scheduleExactAlarm(ConfigSyncService.this, (AlarmManager) getSystemService(ALARM_SERVICE), Hopmn.getInstance(this).getDelayMillis());
+        // Can be null if this alarm outlived the publisher key (never registered, or app data
+        // cleared). Unguarded, that would be an uncaught NPE on a system-triggered entry point.
+        Hopmn acp = Hopmn.getInstance(this);
+        if (acp == null) {
+            LogUtils.e(TAG, "no Hopmn instance - skipping alarm scheduling");
+            return;
+        }
+        ConfigSyncAlarmTrigger.scheduleExactAlarm(ConfigSyncService.this, (AlarmManager) getSystemService(ALARM_SERVICE), acp.getDelayMillis());
     }
 
     @Override

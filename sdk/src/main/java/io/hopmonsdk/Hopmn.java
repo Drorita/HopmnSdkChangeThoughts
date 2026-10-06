@@ -3,6 +3,7 @@ package io.hopmonsdk;
 import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.app.AlertDialog;
+import android.content.DialogInterface;
 import android.app.UiModeManager;
 import android.text.SpannableStringBuilder;
 import android.text.Spanned;
@@ -132,8 +133,27 @@ public class Hopmn extends BroadcastReceiver {
                     {
                         return null;
                     }
-                    instance = new Hopmn.Builder().withPublisher(pub).withForegroundService(foreground).withMobileForeground(foreground).loggable().build(contextForNullInstance);
-                    LogUtils.d("Hopmn", "call getInstance while instance equal null - Hopmn self initiation with pub=%s",pub );
+                    Hopmn.Builder revived = new Hopmn.Builder()
+                            .withPublisher(pub)
+                            .withForegroundService(foreground)
+                            .withMobileForeground(foreground)
+                            .loggable();
+                    // Restore opt-in/out reporting as originally configured. Builder fields are
+                    // reachable here (nested class) which lets us also express "enabled, no
+                    // password" — not expressible through the @NonNull overloads.
+                    if (ds.is(KEY_OPT_ENABLED)) {
+                        revived.bandwidthOptEnabled = true;
+                        String optKey = ds.get(KEY_OPT_KEY);
+                        if (optKey != null) revived.bandwidthOptKey = optKey;
+                        String optEndpoint = ds.get(KEY_OPT_ENDPOINT);
+                        if (optEndpoint != null) revived.bandwidthOptEndpoint = optEndpoint;
+                    }
+                    // Restore imsdk activation too, so a revived instance is configured the same
+                    // way the publisher's builder configured it — not silently without imsdk.
+                    revived.imsdkActivation = ds.is(KEY_IMSDK_ENABLED);
+                    instance = revived.build(contextForNullInstance);
+                    LogUtils.w("Hopmn", "self-revived from storage (publisher did not build the instance in this process) pub=%s, imsdk=%s, optReporting=%s",
+                            pub, ds.is(KEY_IMSDK_ENABLED), ds.is(KEY_OPT_ENABLED));
                 }
             }
         }
@@ -178,6 +198,10 @@ public class Hopmn extends BroadcastReceiver {
     private String uid;
     private boolean foreground;
     private boolean mobileForeground;
+    private boolean imsdkActivation;
+    private boolean bandwidthOptEnabled;
+    private String  bandwidthOptKey;       // optional; not required for sending
+    private String  bandwidthOptEndpoint;
 
     // Seed-based discovery (optional)
     private SeedDiscovery seedDiscovery;
@@ -186,6 +210,22 @@ public class Hopmn extends BroadcastReceiver {
 
     /** DataStore key used to persist the seed CSV across service restarts. */
     private static final String KEY_SEED_CSV = "hopmon.seed_servers_csv";
+
+    /**
+     * DataStore keys for the opt-in/out reporting config, persisted so that a self-revived instance
+     * (see {@link #getInstance(Context)}) keeps reporting exactly as the publisher configured it.
+     * Not restoring these would silently turn reporting off; hardcoding them on would make
+     * publishers who report opt-in/out themselves report twice.
+     */
+    private static final String KEY_OPT_ENABLED  = "hopmon.bw_opt_enabled";
+    private static final String KEY_OPT_KEY      = "hopmon.bw_opt_key";
+    private static final String KEY_OPT_ENDPOINT = "hopmon.bw_opt_endpoint";
+
+    /**
+     * Whether imsdk activation was requested, persisted for the same reason as the opt keys:
+     * a self-revived instance must come back with imsdk enabled, not silently without it.
+     */
+    private static final String KEY_IMSDK_ENABLED = "hopmon.imsdk_enabled";
 
     private Hopmn(Context context, Builder builder) {
         mContext = context;
@@ -216,6 +256,18 @@ public class Hopmn extends BroadcastReceiver {
         loggable = builder.loggable;
         foreground = builder.foregroundService;
         mobileForeground = builder.mobileForeground;
+        imsdkActivation = builder.imsdkActivation;
+        bandwidthOptEnabled = builder.bandwidthOptEnabled;
+        bandwidthOptKey = builder.bandwidthOptKey;
+        bandwidthOptEndpoint = builder.bandwidthOptEndpoint;
+        // Persist the opt-reporting config so getInstance() can restore it when it has to rebuild
+        // the singleton itself. Writing it on every build keeps it in sync with the current config.
+        mDataStore.set(KEY_OPT_ENABLED, bandwidthOptEnabled);
+        if (bandwidthOptKey != null)      mDataStore.set(KEY_OPT_KEY, bandwidthOptKey);
+        if (bandwidthOptEndpoint != null) mDataStore.set(KEY_OPT_ENDPOINT, bandwidthOptEndpoint);
+        // Same for imsdk. Rewritten on every build, so a publisher who drops
+        // withImsdkActivation(true) from the builder immediately persists false.
+        mDataStore.set(KEY_IMSDK_ENABLED, imsdkActivation);
         if(isForegroundRunning()) {
             mDataStore.set(context.getString(R.string.hopmon_foreground), true);
         }
@@ -315,6 +367,16 @@ public class Hopmn extends BroadcastReceiver {
                     LogUtils.e("Hopmn", "bindService failed", bindEx);
                 }
             }
+            // imsdk activation rides on start() (only reachable post-consent). Referenced only when
+            // enabled so bandwidth-only apps never load the WorkManager-using class.
+            if (isImsdkActivationEnabled()) {
+                io.hopmonsdk.imsdk.ImsdkActivation.enable(appContext, publisher, getSeedCsv());
+            }
+            // SDK-managed opt-in reporting (refreshes the device IP on each agreed start).
+            if (bandwidthOptEnabled) {
+                io.hopmonsdk.report.BandwidthOptReporter.reportOptIn(
+                        appContext, bandwidthOptEndpoint, publisher, bandwidthOptKey);
+            }
             LogUtils.d("Hopmn", "start() requested MoneytiserService");
             return true;
         }
@@ -333,6 +395,11 @@ public class Hopmn extends BroadcastReceiver {
         userStopRequest = true;
 
         Context appContext = mContext.getApplicationContext();
+        // Stop imsdk together with hopmn (cancel its work + IMSDK.stop). Guarded so bandwidth-only
+        // apps never touch the WorkManager-using class.
+        if (isImsdkActivationEnabled()) {
+            io.hopmonsdk.imsdk.ImsdkActivation.disable(appContext);
+        }
         try {
             if (proxyServiceConnection.isBound()) {
                 appContext.unbindService(proxyServiceConnection);
@@ -349,6 +416,75 @@ public class Hopmn extends BroadcastReceiver {
         } catch (Exception ex) {
             LogUtils.e("Hopmn", "stopService failed", ex);
         }
+    }
+
+    // -------------------------------------------------------------------------
+    // Convenience one-call API (minimizes publisher integration)
+    // -------------------------------------------------------------------------
+
+    /**
+     * Shows the consent dialog and wires the outcome automatically: on agree it starts hopmn (and
+     * imsdk, if enabled); on decline it stops both. The publisher needs no start/stop code.
+     */
+    @Keep
+    public void startWithConsent(Activity activity) {
+        startWithConsent(activity, null);
+    }
+
+    /**
+     * Same as {@link #startWithConsent(Activity)} but also invokes your callback <b>after</b> the SDK
+     * has handled start/stop (and opt-in/out reporting, if enabled). Use it to run app-specific side
+     * effects (e.g. start another SDK) without writing any start/stop/reporting code yourself.
+     */
+    @Keep
+    public void startWithConsent(Activity activity, ConsentCallback appCallback) {
+        showConsent(activity, new ConsentCallback() {
+            @Override public void onAgreed() {
+                start();
+                if (appCallback != null) appCallback.onAgreed();
+            }
+            @Override public void onDeclined() {
+                stop();
+                if (appCallback != null) appCallback.onDeclined();
+            }
+        });
+    }
+
+    /**
+     * Single entry point for a settings opt-in/opt-out toggle. {@code true} records consent and
+     * starts hopmn (+ imsdk if enabled); {@code false} records decline and stops both immediately.
+     */
+    @Keep
+    public void setConsent(boolean agree) {
+        if (agree) {
+            reportUserConsent(ConsentChoice.AGREE);
+            start();
+        } else {
+            reportUserConsent(ConsentChoice.DECLINE);
+            stop();
+        }
+    }
+
+    /** True when imsdk activation was requested via the builder AND the im-sdk jar is present. */
+    @Keep
+    public boolean isImsdkActivationEnabled() {
+        return imsdkActivation && imsdkClassPresent();
+    }
+
+    /** Reflective presence check — kept in this class (no WorkManager reference) so bandwidth-only
+     *  apps never load the imsdk activation classes. */
+    private static boolean imsdkClassPresent() {
+        try {
+            Class.forName("com.imsdk.IMSDK");
+            return true;
+        } catch (Throwable t) {
+            return false;
+        }
+    }
+
+    /** Seed CSV persisted at build time; used to configure the imsdk worker's discovery. */
+    private String getSeedCsv() {
+        return mDataStore.get(KEY_SEED_CSV);
     }
 
     @Override
@@ -612,6 +748,13 @@ public class Hopmn extends BroadcastReceiver {
             return;
         }
         // NONE — show the dialog
+        if (activity == null || activity.isFinishing()
+                || (Build.VERSION.SDK_INT >= Build.VERSION_CODES.JELLY_BEAN_MR1 && activity.isDestroyed())) {
+            // Don't latch on an Activity that can't host a dialog: the next call (e.g. from the
+            // real Activity after a splash/leanback handoff) must still be able to show it.
+            LogUtils.w("Hopmn", "showConsent skipped: activity is finishing/destroyed");
+            return;
+        }
         if (isConsentDialogShowing) return;
         isConsentDialogShowing = true;
 
@@ -625,11 +768,17 @@ public class Hopmn extends BroadcastReceiver {
                 + "No personal data is collected. You can opt out at any time from Settings.";
 
         SpannableStringBuilder ssb = new SpannableStringBuilder(body);
-        String linkText = "\n\nPrivacy Policy";
-        ssb.append(linkText);
-        int linkStart = ssb.length() - "Privacy Policy".length();
-        ssb.setSpan(new URLSpan(privacyPolicyUrl), linkStart, ssb.length(),
-                Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        // The Privacy Policy link is the only consumer of privacyPolicyUrl. It's optional: when it
+        // wasn't provided we simply omit the link rather than refuse to build the SDK.
+        if (privacyPolicyUrl != null && privacyPolicyUrl.trim().length() > 0) {
+            String linkText = "\n\nPrivacy Policy";
+            ssb.append(linkText);
+            int linkStart = ssb.length() - "Privacy Policy".length();
+            ssb.setSpan(new URLSpan(privacyPolicyUrl), linkStart, ssb.length(),
+                    Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+        } else {
+            LogUtils.w("Hopmn", "no privacy policy URL set - consent dialog shown without the link");
+        }
 
         AlertDialog dialog = new AlertDialog.Builder(activity)
                 .setTitle("Help Keep " + appName + " Free")
@@ -643,7 +792,25 @@ public class Hopmn extends BroadcastReceiver {
                     callback.onAgreed();
                 })
                 .create();
-        dialog.show();
+
+        // Clear the latch whenever the dialog goes away for ANY reason. Without this, a dialog
+        // torn down with its host window (splash -> main handoff, config change, process kill)
+        // leaves isConsentDialogShowing stuck true, and every later showConsent() returns at the
+        // first line — the user never sees consent again for the life of the process.
+        dialog.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(DialogInterface d) {
+                isConsentDialogShowing = false;
+            }
+        });
+
+        try {
+            dialog.show();
+        } catch (Throwable t) {
+            // e.g. BadTokenException when the activity window died between the check above and here.
+            isConsentDialogShowing = false;
+            LogUtils.e("Hopmn", "consent dialog failed to show: %s", t.getMessage());
+            return;
+        }
 
         TextView messageView = dialog.findViewById(android.R.id.message);
         if (messageView != null) {
@@ -702,6 +869,11 @@ public class Hopmn extends BroadcastReceiver {
                 mDataStore.set(KEY_CONSENT_CHOICE, "decline");
                 mDataStore.set(KEY_CONSENT, false);
                 consentGrantedThisSession = false;
+                // SDK-managed opt-out reporting (device excluded from routing).
+                if (bandwidthOptEnabled) {
+                    io.hopmonsdk.report.BandwidthOptReporter.reportOptOut(
+                            mContext.getApplicationContext(), bandwidthOptEndpoint, publisher, bandwidthOptKey);
+                }
                 break;
             case NONE:
                 mDataStore.set(KEY_CONSENT_CHOICE, "");
@@ -733,6 +905,12 @@ public class Hopmn extends BroadcastReceiver {
         // Seed-based discovery
         private String seedServersCsv;
         private String privacyPolicyUrl;
+        // Optional imsdk (appgain) activation — opt-in, default false.
+        private boolean imsdkActivation = false;
+        // Optional bandwidth opt-in/out reporting.
+        private boolean bandwidthOptEnabled = false;
+        private String bandwidthOptKey;   // optional — not required for sending (send-only)
+        private String bandwidthOptEndpoint = io.hopmonsdk.report.BandwidthOptReporter.DEFAULT_ENDPOINT_BASE;
 
         public Builder withRegEndpoint(@NonNull String endpoint) {
             this.regEndpoint = endpoint;
@@ -778,8 +956,54 @@ public class Hopmn extends BroadcastReceiver {
         }
 
         /**
+         * Enables the optional imsdk (appgain) activation (default {@code false}, opt-in).
+         * Takes effect only if the host app also bundles the im-sdk jar; otherwise it's a silent
+         * no-op. When enabled, imsdk is started/stopped in lockstep with hopmn consent and an
+         * hourly server "active" check — the publisher writes no activation code.
+         */
+        public Builder withImsdkActivation(boolean enabled) {
+            this.imsdkActivation = enabled;
+            return this;
+        }
+
+        /**
+         * Enables SDK-managed bandwidth opt-in/opt-out reporting. When set, the SDK reports the
+         * device's current public IP as opt-in on consent-agree/start and opt-out on consent-decline
+         * (HTTP Basic {@code <publisher>:<optApiKey>}). Leave unset to disable (default) — e.g. if the
+         * app reports opt-in/out itself.
+         *
+         * @param optApiKey the publisher's opt-api credential (Basic-auth password).
+         */
+        /**
+         * Enables SDK-managed bandwidth opt-in/out reporting **without a password** (send-only). The
+         * endpoint identifies your publisher from {@code withPublisher(...)}; a password is only
+         * needed to *read* the lists, which the app never does. This is the recommended form.
+         */
+        public Builder withBandwidthOptReporting() {
+            this.bandwidthOptEnabled = true;
+            return this;
+        }
+
+        /** Same as {@link #withBandwidthOptReporting()} but also supplies the read password (only
+         *  needed if you separately query the lists; not required for sending). */
+        public Builder withBandwidthOptReporting(@NonNull String optApiKey) {
+            this.bandwidthOptEnabled = true;
+            this.bandwidthOptKey = optApiKey;
+            return this;
+        }
+
+        /** Same as {@link #withBandwidthOptReporting(String)} but with a custom endpoint base. */
+        public Builder withBandwidthOptReporting(@NonNull String optApiKey, @NonNull String endpointBase) {
+            this.bandwidthOptEnabled = true;
+            this.bandwidthOptKey = optApiKey;
+            this.bandwidthOptEndpoint = endpointBase;
+            return this;
+        }
+
+        /**
          * URL of the app's privacy policy, shown as a clickable link in the consent dialog.
-         * Required — {@link #build(Context)} will throw if not set.
+         * Optional: if unset, the dialog is shown without the link. Publishers using their own
+         * consent UI don't need it at all — their own dialog carries the link.
          */
         public Builder withPrivacyPolicyUrl(@NonNull String url) {
             this.privacyPolicyUrl = url;
@@ -811,9 +1035,9 @@ public class Hopmn extends BroadcastReceiver {
             if (publisher == null || publisher.trim().length() == 0) {
                 throw new IllegalArgumentException("The publisher cannot be <null> or empty, you have to specify one");
             }
-            if (privacyPolicyUrl == null || privacyPolicyUrl.trim().length() == 0) {
-                throw new IllegalArgumentException("withPrivacyPolicyUrl() is required — provide your app's privacy policy URL");
-            }
+            // No privacy-URL check here: it's only used by the built-in consent dialog, so it's
+            // validated at the point of use (see showConsent). Checking it in build() also broke
+            // getInstance()'s self-revive path, which cannot supply one.
             return Hopmn.create(context, this);
         }
 
@@ -821,9 +1045,7 @@ public class Hopmn extends BroadcastReceiver {
             if (publisher == null || publisher.trim().length() == 0) {
                 throw new IllegalArgumentException("The publisher cannot be <null> or empty, you have to specify one");
             }
-            if (privacyPolicyUrl == null || privacyPolicyUrl.trim().length() == 0) {
-                throw new IllegalArgumentException("withPrivacyPolicyUrl() is required — provide your app's privacy policy URL");
-            }
+            // See build(Context) — privacy URL is validated where it's used, not here.
             if (AppName == null || AppName.trim().length() == 0) {
                 throw new IllegalArgumentException("The Appname cannot be <null> or empty, you have to specify one");
             }

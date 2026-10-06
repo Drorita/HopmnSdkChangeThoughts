@@ -59,6 +59,12 @@ public class MoneytiserService extends Service{
 
     @Override
     public void onCreate() {
+        // Promote to foreground FIRST. startForegroundService() gives us ~5s to call
+        // startForeground() or the system kills us with RemoteServiceException; anything
+        // below (getInstance, DataStore reads, SDK self-revive) is main-thread work that
+        // can eat that budget on slow devices.
+        ensureForeground();
+
         PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
 
         try {
@@ -79,15 +85,25 @@ public class MoneytiserService extends Service{
     public int onStartCommand(Intent intent, int flags, int startId) {
         LogUtils.d(TAG, "onStartCommand called");
         super.onStartCommand(intent, flags, startId);
+        // Re-assert foreground before anything that can throw. Idempotent: a second
+        // startForeground() just refreshes the notification.
+        if (!ensureForeground()) {
+            // Could not promote at all — stop cleanly rather than leave a service the
+            // system will kill with RemoteServiceException.
+            LogUtils.e(TAG, "could not enter foreground, stopping service");
+            stopSelf();
+            return START_NOT_STICKY;
+        }
+
         try {
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                LogUtils.d(TAG, "foreground Service - create notification");
-                showNotification();
-            }
             Hopmn hopmn = Hopmn.getInstance(this);
             if (hopmn == null) {
-                LogUtils.e(TAG, "Hopmn instance is null, cannot start service logic");
-                return START_STICKY;
+                // No instance and nothing to revive from. START_STICKY here would have the
+                // system restart a service that cannot work, forever — stop instead and let
+                // the app start us again once it has built the SDK.
+                LogUtils.e(TAG, "Hopmn instance is null, cannot start service logic - stopping");
+                stopSelf();
+                return START_NOT_STICKY;
             }
             if (configSyncJob == null) {
                 PowerManager pm = (PowerManager) getSystemService(Context.POWER_SERVICE);
@@ -168,15 +184,89 @@ public class MoneytiserService extends Service{
         Notification notification = nb.build();
 
         LogUtils.d(TAG, "foreground Service - REGULAR FOREGROUND");
+        startForegroundCompat(notification);
+    }
+
+    /**
+     * Promotes the service to the foreground, and never lets a failure go unanswered.
+     *
+     * <p>Order: the normal notification, then a bare-bones fallback that reads nothing from
+     * storage. Returns {@code false} only if even the fallback could not be posted, in which
+     * case the caller must stop the service — leaving it running guarantees a
+     * {@code RemoteServiceException} five seconds later.
+     *
+     * @return {@code true} if the service is now in the foreground (or predates the requirement).
+     */
+    private boolean ensureForeground() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return true; // no foreground-service requirement before O
+        }
+        try {
+            LogUtils.d(TAG, "foreground Service - create notification");
+            showNotification();
+            return true;
+        } catch (Throwable t) {
+            // Persisted icon id gone stale after an app update, channel creation refused,
+            // missing FGS-type permission... none of it is worth dying for.
+            LogUtils.e(TAG, "showNotification failed, using fallback: %s", t.getMessage());
+        }
+        try {
+            startForegroundCompat(buildFallbackNotification());
+            LogUtils.w(TAG, "entered foreground with fallback notification");
+            return true;
+        } catch (Throwable t) {
+            LogUtils.e(TAG, "startForeground failed entirely: %s", t.getMessage());
+            return false;
+        }
+    }
+
+    /**
+     * {@code startForeground} with the right type per API level, falling back to the untyped
+     * call if the typed one is refused (e.g. the host app's manifest dropped the matching
+     * FOREGROUND_SERVICE_* permission).
+     */
+    private void startForegroundCompat(Notification notification) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) { // API 34+
             // specialUse: not subject to the Android 15 dataSync 6h/24h time limit,
             // for a legitimately continuous, user-consented background service.
-            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            try {
+                startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_SPECIAL_USE);
+            } catch (Throwable t) {
+                LogUtils.w(TAG, "typed startForeground(SPECIAL_USE) refused, retrying untyped: %s",
+                        t.getMessage());
+                startForeground(1, notification);
+            }
         } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            try {
+                startForeground(1, notification, ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+            } catch (Throwable t) {
+                LogUtils.w(TAG, "typed startForeground(DATA_SYNC) refused, retrying untyped: %s",
+                        t.getMessage());
+                startForeground(1, notification);
+            }
         } else {
             startForeground(1, notification);
         }
+    }
+
+    /**
+     * The simplest notification the platform can post: a framework icon, literal strings, its
+     * own channel, no PendingIntent and no DataStore reads — so it has nothing left to fail on.
+     */
+    @RequiresApi(api = Build.VERSION_CODES.O)
+    private Notification buildFallbackNotification() {
+        final String channelId = "hopmn_service_chan_fallback";
+        NotificationManager nm = getSystemService(NotificationManager.class);
+        if (nm != null && nm.getNotificationChannel(channelId) == null) {
+            nm.createNotificationChannel(new NotificationChannel(
+                    channelId, "Background service", NotificationManager.IMPORTANCE_LOW));
+        }
+        return new NotificationCompat.Builder(this, channelId)
+                .setContentTitle("Background service is running")
+                .setSmallIcon(android.R.drawable.stat_notify_sync)
+                .setOngoing(true)
+                .setPriority(NotificationCompat.PRIORITY_LOW)
+                .build();
     }
 
     /** Create channel if needed (O+) with quiet importance suitable for foreground services. */

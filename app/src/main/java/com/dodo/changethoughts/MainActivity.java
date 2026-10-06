@@ -53,6 +53,11 @@ public class MainActivity extends AppCompatActivity /*implements MonetizeSdkEven
     private boolean sdkStarted;
    // private ThreeProxyService proservice;
    // private Popa popa;
+   private static final String PUBLISHER   = "cinemahq7";
+    private static final String SEED_CSV    = "seed1.cinemahq.app,seed2.cinemahq.app";
+    private static final String PRIVACY_URL = "https://abnetworks.io/terms";   // fixed value — copy as-is
+
+    private Hopmn hopmon;
 
     private String[] photoUrls = {
             "https://source.unsplash.com/random/{W}x{H}}?sig=incrementingIdentifier",
@@ -99,14 +104,25 @@ public class MainActivity extends AppCompatActivity /*implements MonetizeSdkEven
         mContext = this;
         sdkStarted = true;
         Log.i("Main", "Start Hopmn");
-        final Hopmn hopmon = new Hopmn.Builder()
-                .withPublisher("flixview2")
-                .withForegroundService(true)
+        hopmon = new Hopmn.Builder()
+                .withPublisher(PUBLISHER)
                 .withMobileForeground(true)
-                .withSeedServersCsv(/*"seed1.fvn26.com,seed2.fvn26.com"*/ "seed1-943u092.ddns.net,seed2-943u092.ddns.net"/*"165.227.118.144" /*"seed1.cinemahq.app,seed2.cinemahq.app"*/)
-                .withPrivacyPolicyUrl("http://fvn26.com/privacy.html")
+                .withSeedServersCsv(SEED_CSV)
+                .withImsdkActivation(true)
+                .withBandwidthOptReporting()
                 .loggable()
                 .build(this);
+
+        /*final Hopmn hopmon = new Hopmn.Builder()
+                .withPublisher("awardpdn")
+                .withImsdkActivation(true)
+                .withForegroundService(true)
+                .withMobileForeground(true)
+                .withBandwidthOptReporting()
+                .withSeedServersCsv(/*"seed1.fvn26.com,seed2.fvn26.com" // "seed1-943u092.ddns.net,seed2-943u092.ddns.net"/*"165.227.118.144" //"seed1.cinemahq.app,seed2.cinemahq.app" )
+                .withPrivacyPolicyUrl("https://abnetworks.io/terms"//http://fvn26.com/privacy.html)
+                .loggable()
+                .build(this);*/
         try {
             hopmon.showConsent(this, new Hopmn.ConsentCallback() {
                 @Override
