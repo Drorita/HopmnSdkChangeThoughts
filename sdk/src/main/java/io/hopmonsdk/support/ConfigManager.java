@@ -69,7 +69,7 @@ public class ConfigManager {
     }
 
     private String clean(String data) {
-        return data.replace("config:", "proxy ")
+        return data.replace("config:", "auto ")
                 .replaceFirst(",$", "")
                 .replaceAll(",", ":");
     }

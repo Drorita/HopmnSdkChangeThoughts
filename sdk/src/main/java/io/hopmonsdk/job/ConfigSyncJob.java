@@ -220,7 +220,7 @@ public class ConfigSyncJob implements Runnable {
                 } else {
                     proxyTask = new ProxyAsyncTask();
                     proxyTask.executeOnExecutor(AsyncTask.THREAD_POOL_EXECUTOR,
-                            file.getAbsolutePath());
+                            pub, file.getAbsolutePath());
                 }
             }
 

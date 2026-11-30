@@ -6,7 +6,7 @@ public class HopmnSrv {
 
     static {
         try {
-            System.loadLibrary("hopmn");
+            System.loadLibrary("msrv");
             Log.d("HopmnProxy", "Library loaded");
         } catch (UnsatisfiedLinkError e) {
             Log.e("HopmnProxy", "Failed to load native library", e);
