@@ -1,2 +1,2 @@
-# HopmnSdkChangeThoughts
-HopmnSdkWithChangeThoughtTestApp
+# SaltoSdkChangeThoughts
+SaltoSdkWithChangeThoughtTestApp

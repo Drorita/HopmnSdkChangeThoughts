@@ -26,5 +26,5 @@ dependencyResolutionManagement {
         }
     }
 }
-rootProject.name = "ChangeThoughtsHopmnSdk"
+rootProject.name = "ChangeThoughtsSaltoSdk"
 include ':app' ,':sdk'

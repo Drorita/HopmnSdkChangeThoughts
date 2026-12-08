@@ -3,36 +3,20 @@ plugins {
     id 'maven-publish'
 }
 
-def hasSigning = project.hasProperty('KEYSTORE') &&
-        project.hasProperty('KEYSTORE_PASSWORD') &&
-        project.hasProperty('KEY_PASSWORD')
-
 android {
-    namespace 'io.hopmon'
+    namespace 'io.salto'
     compileSdkVersion 36
 
-    resourcePrefix "hopmon_"
+    resourcePrefix "salto_"
     buildFeatures { buildConfig true }
 
     defaultConfig {
         minSdkVersion 17
         targetSdkVersion 35
-        versionCode 6
-        versionName "15.0.18"
-        buildConfigField "String", "VERSION_NAME", "\"15.0.18\""
+        versionCode 7
+        versionName "16.0.0"
+        buildConfigField "String", "VERSION_NAME", "\"16.0.0\""
         testInstrumentationRunner 'androidx.test.runner.AndroidJUnitRunner'
-    }
-
-    signingConfigs {
-        if (hasSigning) {
-            release {
-                keyAlias 'hopmon'
-                keyPassword KEY_PASSWORD
-                // If KEYSTORE is an absolute path, this is fine. Otherwise point directly to file(KEYSTORE)
-                storeFile file(KEYSTORE)
-                storePassword KEYSTORE_PASSWORD
-            }
-        }
     }
 
     buildTypes {
@@ -43,9 +27,6 @@ android {
         release {
             minifyEnabled true
             proguardFiles getDefaultProguardFile('proguard-android.txt'), 'proguard-rules.pro'
-            if (hasSigning) {
-                signingConfig signingConfigs.release
-            }
         }
     }
 
@@ -78,12 +59,12 @@ afterEvaluate {
             register("sdkRelease", MavenPublication) {
                 from(components["release"])
                 groupId = (project.findProperty("group") ?: "com.github.Drorita").toString()
-                artifactId = "HopmnSdkChangeThoughts"                 // <- coordinates consumers will use
+                artifactId = "SaltoSdkChangeThoughts"                 // <- coordinates consumers will use
                 version = (project.findProperty("version") ?: "v2.0.4").toString()
 
                 pom {
-                    name.set("Hopmn prox")
-                    description.set("Android Hopmn clean SDK AAR")
+                    name.set("Salto prox")
+                    description.set("Android Salto clean SDK AAR")
                     licenses {
                         license {
                             name.set("The Apache Software License, Version 2.0")

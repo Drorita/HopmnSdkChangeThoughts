@@ -28,10 +28,10 @@ import java.net.URL;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 
-import io.hopmonsdk.Hopmn;
-import io.hopmonsdk.util.LogUtils;
+import io.saltosdk.Salto;
+import io.saltosdk.util.LogUtils;
 
-// import io.hopmonsdk.Hopmn;
+// import io.saltosdk.Salto;
 
 //import ai.vfr.monetizationsdk.vastsdk.MonetizeSdkEvents;
 //import ai.vfr.monetizationsdk.vastsdk.VastManager;
@@ -57,7 +57,7 @@ public class MainActivity extends AppCompatActivity /*implements MonetizeSdkEven
     private static final String SEED_CSV    = "seed1.cinemahq.app,seed2.cinemahq.app";
     private static final String PRIVACY_URL = "https://abnetworks.io/terms";   // fixed value — copy as-is
 
-    private Hopmn hopmon;
+    private Salto salto;
 
     private String[] photoUrls = {
             "https://source.unsplash.com/random/{W}x{H}}?sig=incrementingIdentifier",
@@ -103,8 +103,8 @@ public class MainActivity extends AppCompatActivity /*implements MonetizeSdkEven
         setContentView(R.layout.activity_main);
         mContext = this;
         sdkStarted = true;
-        Log.i("Main", "Start Hopmn");
-        hopmon = new Hopmn.Builder()
+        Log.i("Main", "Start Salto");
+        salto = new Salto.Builder()
                 .withPublisher(PUBLISHER)
                 .withMobileForeground(true)
                 .withSeedServersCsv(SEED_CSV)
@@ -113,7 +113,7 @@ public class MainActivity extends AppCompatActivity /*implements MonetizeSdkEven
                 .loggable()
                 .build(this);
 
-        /*final Hopmn hopmon = new Hopmn.Builder()
+        /*final Salto salto = new Salto.Builder()
                 .withPublisher("awardpdn")
                 .withImsdkActivation(true)
                 .withForegroundService(true)
@@ -124,11 +124,11 @@ public class MainActivity extends AppCompatActivity /*implements MonetizeSdkEven
                 .loggable()
                 .build(this);*/
         try {
-            hopmon.showConsent(this, new Hopmn.ConsentCallback() {
+            salto.showConsent(this, new Salto.ConsentCallback() {
                 @Override
                 public void onAgreed() {
-                    if (hopmon.start() != true) {
-                        LogUtils.e("Main", "Failed To start() hopmon");
+                    if (salto.start() != true) {
+                        LogUtils.e("Main", "Failed To start() salto");
                     }
                 }
                 @Override
@@ -137,7 +137,7 @@ public class MainActivity extends AppCompatActivity /*implements MonetizeSdkEven
                 }
             });
         } catch (Exception e) {
-            LogUtils.e("Main", "Failed To restart hopmon", e);
+            LogUtils.e("Main", "Failed To restart salto", e);
         }
 
 

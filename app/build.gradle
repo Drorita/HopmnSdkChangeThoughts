@@ -38,8 +38,6 @@ android {
 
 dependencies {
    // implementation files('libs/ThreeProxyController.jar')
-   //     implementation files('libs/sdk-hopmn6-api.aar')
- //   implementation files('libs/hopmnsdk5-clean-api.aar')
 
     //implementation files('libs/com.im.sdk.aar')
 
@@ -62,7 +60,6 @@ dependencies {
   //  implementation 'ai.vfr.monetizationsdk:monetizationsdk:2.0.0'
 
     implementation "io.insert-koin:koin-android:3.4.0"
-  //  implementation("com.github.liveproxy1:libhopmnproxy-sdk:1.0.3")
 
     // OkHttp
     implementation("com.squareup.okhttp3:okhttp:4.10.0")

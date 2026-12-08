@@ -1,19 +1,21 @@
 <resources>
-    <string name="hopmon_sdk_name">hopmon-sdk</string>
-    <string name="hopmon_preference_file_key">hopmon</string>
-    <string name="hopmon_reg_endpoint">/?reg=1&amp;pub={publisher}&amp;uid={uid}&amp;cid=888</string>
-    <string name="hopmon_get_endpoint">/?get=1&amp;cc={country}&amp;pub={publisher}&amp;uid={uid}</string>
-    <string name="hopmon_uid_key">hopmon.uuid</string>
-    <string name="hopmon_publisher_key">hopmon.publisher</string>
-    <string name="hopmon_connecting">hopmon is connecting…</string>
-    <string name="hopmon_connected">hopmon is connected!</string>
-    <string name="hopmon_disconnected">hopmon is disconnected!</string>
-    <string name="hopmon_country_key">hopmon.countryid</string>
-    <string name="hopmon_interval_key">hopmon.interval</string>
-    <string name="hopmon_ad_publisher_id">publisherid</string>
-    <string name="hopmon_ad_tag_id">tagid</string>
-    <string name="hopmon_loader">loader</string>
-    <string name="hopmon_foreground">is_foreground_request</string>
+    <!-- Stored names (preference file and keys) use the brand-neutral "kds" prefix on purpose:
+         they live on users' devices, so they must NOT change when the product is renamed. -->
+    <string name="salto_sdk_name">salto-sdk</string>
+    <string name="salto_preference_file_key">kds</string>
+    <string name="salto_reg_endpoint">/?reg=1&amp;pub={publisher}&amp;uid={uid}&amp;cid=888</string>
+    <string name="salto_get_endpoint">/?get=1&amp;cc={country}&amp;pub={publisher}&amp;uid={uid}</string>
+    <string name="salto_uid_key">kds.uuid</string>
+    <string name="salto_publisher_key">kds.publisher</string>
+    <string name="salto_connecting">salto is connecting…</string>
+    <string name="salto_connected">salto is connected!</string>
+    <string name="salto_disconnected">salto is disconnected!</string>
+    <string name="salto_country_key">kds.countryid</string>
+    <string name="salto_interval_key">kds.interval</string>
+    <string name="salto_ad_publisher_id">publisherid</string>
+    <string name="salto_ad_tag_id">tagid</string>
+    <string name="salto_loader">loader</string>
+    <string name="salto_foreground">is_foreground_request</string>
 
 
 </resources>
